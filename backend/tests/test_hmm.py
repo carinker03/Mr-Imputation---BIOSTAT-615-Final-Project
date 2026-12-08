@@ -2,7 +2,11 @@ import itertools
 import math
 import unittest
 
-from backend.app.hmm import call_alleles, run_forward_backward
+from backend.app.hmm import (
+    call_alleles,
+    distance_dependent_redraw_probabilities,
+    run_forward_backward,
+)
 
 
 def naive_forward_backward(target, panel, epsilon, redraw_probability):
@@ -91,16 +95,20 @@ def enumerate_posteriors(target, panel, epsilon, redraw_probability):
     """Calculate the fixture result by enumerating every hidden state path."""
     panel_size = len(panel)
     site_count = len(target)
+    if isinstance(redraw_probability, (int, float)):
+        redraw_probabilities = [redraw_probability] * (site_count - 1)
+    else:
+        redraw_probabilities = redraw_probability
     path_weights = []
     for path in itertools.product(range(panel_size), repeat=site_count):
         weight = 1.0 / panel_size
         for site in range(site_count):
             if site:
                 weight *= (
-                    (1.0 - redraw_probability)
+                    (1.0 - redraw_probabilities[site - 1])
                     if path[site - 1] == path[site]
                     else 0.0
-                ) + redraw_probability / panel_size
+                ) + redraw_probabilities[site - 1] / panel_size
             if target[site] is None:
                 emission = 1.0
             elif target[site] == panel[path[site]][site]:
@@ -116,6 +124,31 @@ def enumerate_posteriors(target, panel, epsilon, redraw_probability):
         for site, state in enumerate(path):
             posterior[site][state] += weight / likelihood
     return posterior
+
+
+def enumerate_best_path(target, panel, epsilon, redraw_probabilities):
+    panel_size = len(panel)
+    best_path = None
+    best_weight = -1.0
+    for path in itertools.product(range(panel_size), repeat=len(target)):
+        weight = 1.0 / panel_size
+        for site, state in enumerate(path):
+            if site:
+                probability = redraw_probabilities[site - 1]
+                weight *= (
+                    (1.0 - probability if path[site - 1] == state else 0.0)
+                    + probability / panel_size
+                )
+            if target[site] is not None:
+                weight *= (
+                    1.0 - epsilon
+                    if target[site] == panel[state][site]
+                    else epsilon
+                )
+        if weight > best_weight:
+            best_path = path
+            best_weight = weight
+    return best_path, best_weight
 
 
 class ForwardBackwardTests(unittest.TestCase):
@@ -135,6 +168,66 @@ class ForwardBackwardTests(unittest.TestCase):
         for actual_site, expected_site in zip(result.gamma, expected):
             for actual, expected_value in zip(actual_site, expected_site):
                 self.assertAlmostEqual(actual, expected_value, places=10)
+
+    def test_distance_dependent_transitions_match_exhaustive_posteriors(self):
+        target = [0, None, 1, None]
+        panel = [[0, 0, 1, 1], [1, 1, 0, 0], [0, 1, 1, 0]]
+        probabilities = [0.0, 0.15, 0.8]
+        result = run_forward_backward(
+            target, panel, epsilon=0.1, redraw_probability=probabilities
+        )
+        expected = enumerate_posteriors(target, panel, 0.1, probabilities)
+        for actual_row, expected_row in zip(result.gamma, expected):
+            for actual, expected_value in zip(actual_row, expected_row):
+                self.assertAlmostEqual(actual, expected_value, places=10)
+
+    def test_viterbi_path_matches_exhaustive_joint_path_maximum(self):
+        target = [0, None, 1, 1]
+        panel = [[0, 0, 1, 1], [1, 1, 0, 0], [0, 1, 0, 1]]
+        probabilities = [0.0, 0.4, 0.75]
+        result = run_forward_backward(
+            target, panel, epsilon=0.1, redraw_probability=probabilities
+        )
+        _, best_weight = enumerate_best_path(
+            target, panel, 0.1, probabilities
+        )
+        path_weight = 1.0 / len(panel)
+        for site, state in enumerate(result.viterbi_path):
+            if site:
+                probability = probabilities[site - 1]
+                previous_state = result.viterbi_path[site - 1]
+                path_weight *= (
+                    (1.0 - probability if previous_state == state else 0.0)
+                    + probability / len(panel)
+                )
+            if target[site] is not None:
+                path_weight *= (
+                    1.0 - 0.1
+                    if target[site] == panel[state][site]
+                    else 0.1
+                )
+        self.assertAlmostEqual(path_weight, best_weight)
+        self.assertEqual(len(result.marginal_state_modes), len(target))
+
+    def test_distance_conversion_respects_distance_and_boundaries(self):
+        probabilities = distance_dependent_redraw_probabilities(
+            [0.0, 0.0, 0.01, 0.5], reset_rate=2.0
+        )
+        self.assertEqual(probabilities[0], 0.0)
+        self.assertLess(probabilities[1], probabilities[2])
+        self.assertTrue(all(0 <= value < 1 for value in probabilities))
+        with self.assertRaises(ValueError):
+            distance_dependent_redraw_probabilities([0.0, -1.0], 1.0)
+
+    def test_viterbi_can_be_skipped_for_standard_batch_predictions(self):
+        detailed = run_forward_backward(self.target, self.panel)
+        standard = run_forward_backward(
+            self.target, self.panel, include_viterbi=False
+        )
+        self.assertEqual(standard.viterbi_path, [])
+        self.assertEqual(
+            standard.allele_probabilities, detailed.allele_probabilities
+        )
 
     def test_optimized_result_matches_naive_matrix_reference(self):
         fixtures = [

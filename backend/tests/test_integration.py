@@ -3,9 +3,11 @@ from unittest.mock import Mock
 
 import numpy as np
 
+from backend.app.api import generate_experiment, impute
 from backend.app.hmm import run_forward_backward
 from backend.app.masking import create_automatic_mask
 from backend.app.simulation import simulate_experiment
+from backend.app.schemas import ExperimentRequest, ImputeRequest
 
 
 class StatisticalPipelineIntegrationTests(unittest.TestCase):
@@ -171,6 +173,59 @@ class StatisticalPipelineIntegrationTests(unittest.TestCase):
         self.assertEqual(len(observed_only_hmm.call_args.args), 2)
         self.assertNotIn("truth", observed_only_hmm.call_args.kwargs)
         self.assertIn(None, observed_only_hmm.call_args.args[0])
+
+    def test_api_generates_and_imputes_a_multisample_batch(self):
+        experiment = generate_experiment(
+            ExperimentRequest(
+                seed=711,
+                site_count=16,
+                panel_size=9,
+                target_count=3,
+                target_populations=["A", "B", "C"],
+                candidates_per_population=20,
+                observed_fraction=0.5,
+                masking_mode="shared",
+            )
+        )
+        self.assertEqual(len(experiment.target_truths), 3)
+        self.assertEqual(len(experiment.observed_targets), 3)
+        self.assertEqual(
+            experiment.observed_masks[0], experiment.observed_masks[2]
+        )
+
+        result = impute(
+            ImputeRequest(
+                observed_targets=experiment.observed_targets,
+                reference_haplotypes=experiment.reference_haplotypes,
+                evaluation_truth=experiment.target_truths,
+                observed_masks=experiment.observed_masks,
+                target_populations=experiment.target_population_labels,
+                trace_sample_index=2,
+            )
+        )
+        self.assertEqual(len(result.sample_predictions), 3)
+        self.assertEqual(result.trace_sample_index, 2)
+        self.assertEqual(len(result.viterbi_path), 16)
+        expected_masked = sum(
+            not value for value in experiment.observed_masks[0]
+        ) * 3
+        self.assertEqual(
+            result.metrics["aggregate"]["evaluated_count"], expected_masked
+        )
+        self.assertEqual(
+            set(result.metrics["population_metrics"]), {"A", "B", "C"}
+        )
+
+    def test_api_accepts_distance_dependent_reset_parameters(self):
+        response = impute(
+            ImputeRequest(
+                observed_target=[0, None, 1],
+                reference_haplotypes=[[0, 0, 1], [1, 1, 0]],
+                genetic_positions=[0.0, 0.01, 0.3],
+                reset_rate=2.0,
+            )
+        )
+        self.assertEqual(len(response.allele_probabilities), 3)
 
 
 if __name__ == "__main__":

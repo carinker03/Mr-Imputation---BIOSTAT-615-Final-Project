@@ -9,8 +9,13 @@ import numpy as np
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-from .hmm import call_alleles, run_forward_backward
-from .masking import create_automatic_mask
+from .hmm import (
+    call_alleles,
+    distance_dependent_redraw_probabilities,
+    run_forward_backward,
+)
+from .masking import create_batch_automatic_masks
+from .metrics import evaluate_predictions
 from .schemas import (
     ExperimentRequest,
     ExperimentResponse,
@@ -63,11 +68,14 @@ def generate_experiment(request: ExperimentRequest) -> ExperimentResponse:
             target_population=request.target_population,
             target_representation=request.target_representation,
             candidates_per_population=request.candidates_per_population,
+            target_count=request.target_count,
+            target_populations=request.target_populations,
         )
-        masked_target = create_automatic_mask(
-            experiment.target_haplotype.tolist(),
+        masked_targets = create_batch_automatic_masks(
+            experiment.target_haplotypes.tolist(),
             observed_fraction=request.observed_fraction,
             seed=mask_seed,
+            mode=request.masking_mode,
         )
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
@@ -79,6 +87,8 @@ def generate_experiment(request: ExperimentRequest) -> ExperimentResponse:
         "target_population": request.target_population,
         "target_representation": request.target_representation,
         "observed_fraction": request.observed_fraction,
+        "target_population_labels": list(experiment.target_population_labels),
+        "masking_mode": request.masking_mode,
         "mask_seed": mask_seed,
     }
     return ExperimentResponse(
@@ -87,13 +97,19 @@ def generate_experiment(request: ExperimentRequest) -> ExperimentResponse:
         seed=request.seed,
         mask_seed=mask_seed,
         target_population=request.target_population,
+        target_count=len(masked_targets),
+        target_population_labels=list(experiment.target_population_labels),
         site_count=experiment.site_count,
         panel_size=experiment.reference_haplotypes.shape[0],
         target_representation=request.target_representation,
         observed_fraction=request.observed_fraction,
-        target_truth=list(masked_target.truth),
-        observed_target=list(masked_target.hmm_target),
-        observed_mask=list(masked_target.observed_mask),
+        target_truth=list(masked_targets[0].truth),
+        target_truths=[list(target.truth) for target in masked_targets],
+        observed_target=list(masked_targets[0].hmm_target),
+        observed_targets=[list(target.hmm_target) for target in masked_targets],
+        observed_mask=list(masked_targets[0].observed_mask),
+        observed_masks=[list(target.observed_mask) for target in masked_targets],
+        masking_mode=request.masking_mode,
         reference_haplotypes=experiment.reference_haplotypes.tolist(),
         reference_population_labels=list(experiment.reference_population_labels),
         reference_ids=list(experiment.reference_ids),
@@ -104,22 +120,94 @@ def generate_experiment(request: ExperimentRequest) -> ExperimentResponse:
 
 @app.post("/impute", response_model=ImputeResponse)
 def impute(request: ImputeRequest) -> ImputeResponse:
-    """Run HMM inference using only observed target data and references."""
-    try:
-        result = run_forward_backward(
-            request.observed_target,
-            request.reference_haplotypes,
-            epsilon=request.epsilon,
-            redraw_probability=request.redraw_probability,
+    """Impute observed targets; evaluate separately when truth is supplied."""
+    observed_targets = (
+        [request.observed_target]
+        if request.observed_target is not None
+        else request.observed_targets
+    )
+    if not observed_targets:
+        raise HTTPException(status_code=422, detail="at least one target is required")
+    if request.trace_sample_index >= len(observed_targets):
+        raise HTTPException(
+            status_code=422,
+            detail="trace_sample_index is outside the target batch",
         )
+
+    site_count = len(observed_targets[0])
+    if site_count == 0 or any(
+        len(target) != site_count for target in observed_targets
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="all observed targets must have the same nonzero site count",
+        )
+
+    try:
+        if request.genetic_positions is not None:
+            if len(request.genetic_positions) != site_count:
+                raise ValueError(
+                    "genetic_positions must contain one value per site"
+                )
+            redraw_probabilities = distance_dependent_redraw_probabilities(
+                request.genetic_positions, request.reset_rate
+            )
+        elif request.redraw_probabilities is not None:
+            redraw_probabilities = request.redraw_probabilities
+        else:
+            redraw_probabilities = request.redraw_probability
+
+        sample_predictions = []
+        trace_result = None
+        for sample_index, observed_target in enumerate(observed_targets):
+            result = run_forward_backward(
+                observed_target,
+                request.reference_haplotypes,
+                epsilon=request.epsilon,
+                redraw_probability=redraw_probabilities,
+                include_viterbi=sample_index == request.trace_sample_index,
+            )
+            sample_predictions.append(
+                {
+                    "allele_probabilities": result.allele_probabilities,
+                    "allele_calls": call_alleles(result.allele_probabilities),
+                }
+            )
+            if sample_index == request.trace_sample_index:
+                trace_result = result
+
+        metrics = {}
+        if request.evaluation_truth is not None:
+            metrics = evaluate_predictions(
+                truth=request.evaluation_truth,
+                observed_mask=request.observed_masks,
+                dosages=[
+                    [probability[1] for probability in sample["allele_probabilities"]]
+                    for sample in sample_predictions
+                ],
+                hard_calls=[
+                    sample["allele_calls"] for sample in sample_predictions
+                ],
+                reference_haplotypes=request.reference_haplotypes,
+                target_populations=request.target_populations,
+                confidence_threshold=request.confidence_threshold,
+            )
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
 
+    if trace_result is None:
+        raise HTTPException(status_code=500, detail="selected trace was not computed")
+
     return ImputeResponse(
-        alpha=result.alpha,
-        beta=result.beta,
-        gamma=result.gamma,
-        scaling_factors=result.scaling_factors,
-        allele_probabilities=result.allele_probabilities,
-        allele_calls=call_alleles(result.allele_probabilities),
+        alpha=trace_result.alpha,
+        beta=trace_result.beta,
+        gamma=trace_result.gamma,
+        scaling_factors=trace_result.scaling_factors,
+        allele_probabilities=trace_result.allele_probabilities,
+        allele_calls=call_alleles(trace_result.allele_probabilities),
+        viterbi_path=trace_result.viterbi_path,
+        marginal_state_modes=trace_result.marginal_state_modes,
+        trace_sample_index=request.trace_sample_index,
+        sample_predictions=sample_predictions,
+        metrics=metrics,
     )

@@ -126,6 +126,58 @@ def create_automatic_mask(
     )
 
 
+def create_batch_automatic_masks(
+    targets: Sequence[Sequence[int]],
+    observed_fraction: float = DEFAULT_OBSERVED_FRACTION,
+    seed: int = DEFAULT_MASK_SEED,
+    mode: str = "shared",
+) -> Tuple[MaskedTarget, ...]:
+    """Create reproducible shared or sample-specific observation masks."""
+    if not targets:
+        raise ValueError("targets must contain at least one haplotype")
+    if mode not in ("shared", "independent"):
+        raise ValueError("mode must be 'shared' or 'independent'")
+    truths = tuple(_validate_target(target) for target in targets)
+    if len({len(truth) for truth in truths}) != 1:
+        raise ValueError("all target haplotypes must have the same length")
+    seed = _validate_seed(seed)
+
+    if mode == "shared":
+        shared = create_automatic_mask(
+            truths[0], observed_fraction=observed_fraction, seed=seed
+        )
+        return tuple(
+            _build_result(
+                truth,
+                shared.observed_mask,
+                mode="automatic-shared",
+                seed=seed,
+                requested_observed_fraction=shared.requested_observed_fraction,
+            )
+            for truth in truths
+        )
+
+    child_sequences = np.random.SeedSequence(seed).spawn(len(truths))
+    results = []
+    for truth, child_sequence in zip(truths, child_sequences):
+        sample_seed = int(
+            child_sequence.generate_state(1, dtype=np.uint32)[0]
+        )
+        result = create_automatic_mask(
+            truth, observed_fraction=observed_fraction, seed=sample_seed
+        )
+        results.append(
+            _build_result(
+                truth,
+                result.observed_mask,
+                mode="automatic-independent",
+                seed=sample_seed,
+                requested_observed_fraction=result.requested_observed_fraction,
+            )
+        )
+    return tuple(results)
+
+
 def create_manual_mask(
     target: Sequence[int],
     observed_positions: Iterable[int] = (),

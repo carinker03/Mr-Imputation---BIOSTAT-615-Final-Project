@@ -32,7 +32,12 @@ POPULATION_FOUNDER_WEIGHTS = {
 
 @dataclass(frozen=True)
 class SyntheticExperiment:
-    """One reproducible synthetic target and its reference candidate pools."""
+    """Reproducible target haplotypes and reference candidate pools.
+
+    Target and reference arrays are row-major: haplotypes by sites. The
+    singular ``target_haplotype`` field remains the first target for callers
+    written before multisample support.
+    """
 
     seed: int
     target_population: str
@@ -40,6 +45,8 @@ class SyntheticExperiment:
     block_size: int
     mutation_rate: float
     target_haplotype: np.ndarray
+    target_haplotypes: np.ndarray
+    target_population_labels: Tuple[str, ...]
     reference_haplotypes: np.ndarray
     reference_population_labels: Tuple[str, ...]
     reference_ids: Tuple[str, ...]
@@ -59,11 +66,26 @@ def _validate_configuration(
     candidates_per_population: int,
     block_size: int,
     mutation_rate: float,
+    target_count: int,
+    target_populations: Optional[Sequence[str]],
 ) -> None:
     if not isinstance(seed, (int, np.integer)):
         raise ValueError("seed must be an integer")
     if site_count <= 0:
         raise ValueError("site_count must be positive")
+    if (
+        isinstance(target_count, bool)
+        or not isinstance(target_count, (int, np.integer))
+        or target_count <= 0
+    ):
+        raise ValueError("target_count must be a positive integer")
+    if target_populations is not None:
+        if len(target_populations) != target_count:
+            raise ValueError(
+                "target_populations must contain one label per target"
+            )
+        if any(population not in POPULATIONS for population in target_populations):
+            raise ValueError("target_populations must contain only A, B, or C")
     if panel_size <= 0:
         raise ValueError("panel_size must be positive")
     if target_population not in POPULATIONS:
@@ -163,12 +185,14 @@ def simulate_experiment(
     candidates_per_population: int = DEFAULT_CANDIDATES_PER_POPULATION,
     block_size: int = DEFAULT_BLOCK_SIZE,
     mutation_rate: float = DEFAULT_MUTATION_RATE,
+    target_count: int = 1,
+    target_populations: Optional[Sequence[str]] = None,
 ) -> SyntheticExperiment:
-    """Generate a reproducible synthetic target and selected reference panel.
+    """Generate independent target haplotypes and a selected reference panel.
 
-    The returned arrays use shape ``(number_of_haplotypes, site_count)``.
-    Therefore ``reference_haplotypes[j, t]`` is the allele at site ``t`` for
-    reference row ``j``, matching ``run_forward_backward``.
+    Target and reference chromosomes are sampled independently from shared,
+    population-specific founder structure; targets are never inserted into
+    the reference panel. Arrays use ``(haplotype, site)`` orientation.
     """
     _validate_configuration(
         seed,
@@ -179,6 +203,8 @@ def simulate_experiment(
         candidates_per_population,
         block_size,
         mutation_rate,
+        target_count,
+        target_populations,
     )
     stream_sequence = np.random.SeedSequence(int(seed))
     founder_sequence, target_sequence, reference_sequence, ordering_sequence = (
@@ -192,8 +218,17 @@ def simulate_experiment(
     founders = _make_founder_blocks(
         founder_rng, site_count, block_size, mutation_rate
     )
-    target_haplotype = _sample_haplotype(
-        target_rng, founders, target_population, block_size
+    target_labels = tuple(
+        target_populations
+        if target_populations is not None
+        else (target_population,) * target_count
+    )
+    target_haplotypes = np.asarray(
+        [
+            _sample_haplotype(target_rng, founders, population, block_size)
+            for population in target_labels
+        ],
+        dtype=np.int8,
     )
 
     candidate_haplotypes = []
@@ -229,7 +264,9 @@ def simulate_experiment(
         site_count=site_count,
         block_size=block_size,
         mutation_rate=mutation_rate,
-        target_haplotype=target_haplotype,
+        target_haplotype=target_haplotypes[0],
+        target_haplotypes=target_haplotypes,
+        target_population_labels=target_labels,
         reference_haplotypes=candidate_haplotypes_array[selected_indices_array],
         reference_population_labels=tuple(
             candidate_labels[index] for index in selected_indices

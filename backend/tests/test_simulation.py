@@ -32,6 +32,42 @@ class SimulationTests(unittest.TestCase):
         self.assertTrue(np.all(np.isin(result.target_haplotype, [0, 1])))
         self.assertTrue(np.all(np.isin(result.reference_haplotypes, [0, 1])))
 
+    def test_multiple_targets_are_independent_rows_and_keep_shared_reference(self):
+        result = simulate_experiment(
+            seed=130,
+            site_count=37,
+            panel_size=17,
+            target_count=4,
+            target_populations=("A", "B", "B", "C"),
+        )
+        self.assertEqual(result.target_haplotypes.shape, (4, 37))
+        self.assertEqual(
+            result.target_population_labels, ("A", "B", "B", "C")
+        )
+        np.testing.assert_array_equal(
+            result.target_haplotype, result.target_haplotypes[0]
+        )
+        np.testing.assert_array_equal(
+            result.target_haplotypes,
+            simulate_experiment(
+                seed=130,
+                site_count=37,
+                panel_size=17,
+                target_count=4,
+                target_populations=("A", "B", "B", "C"),
+            ).target_haplotypes,
+        )
+
+    def test_target_count_does_not_change_shared_reference_or_first_target(self):
+        one = simulate_experiment(seed=131, site_count=37, panel_size=17)
+        several = simulate_experiment(
+            seed=131, site_count=37, panel_size=17, target_count=3
+        )
+        np.testing.assert_array_equal(one.target_haplotype, several.target_haplotype)
+        np.testing.assert_array_equal(
+            one.reference_haplotypes, several.reference_haplotypes
+        )
+
     def test_reference_labels_match_rows_and_use_only_fictional_populations(self):
         result = simulate_experiment(seed=14, site_count=30, panel_size=20)
         self.assertEqual(len(result.reference_population_labels), 20)
@@ -115,12 +151,14 @@ class SimulationTests(unittest.TestCase):
     def test_invalid_configuration_values_raise_clear_errors(self):
         invalid_cases = (
             {"site_count": 0},
+            {"target_count": 0},
             {"panel_size": 0},
             {"target_population": "D"},
             {"target_representation": 1.1},
             {"candidates_per_population": 0},
             {"block_size": 0},
             {"mutation_rate": -0.1},
+            {"target_count": 2, "target_populations": ("A",)},
             {"panel_size": 301, "candidates_per_population": 100},
             {
                 "panel_size": 300,
