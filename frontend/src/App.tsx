@@ -239,6 +239,10 @@ function App() {
     .sort((left, right) => right.probability - left.probability)
     .slice(0, 12)
     .map(({ state }) => state);
+  const lociWithMaskedSamples =
+    imputation?.metrics.locus_metrics
+      .map((metric, site) => ({ metric, site }))
+      .filter(({ metric }) => metric.n_evaluable_samples > 0) ?? [];
 
   return (
     <main className="app-shell">
@@ -697,10 +701,12 @@ function App() {
                   </span>
                   <span>
                     Empirical dosage r² defined at{" "}
-                    {imputation.metrics.locus_metrics.filter(
-                      (locus) => locus.empirical_dosage_r2 !== null,
-                    ).length}{" "}
-                    of {experiment.site_count} loci
+                    {
+                      lociWithMaskedSamples.filter(
+                        ({ metric }) => metric.empirical_dosage_r2 !== null,
+                      ).length
+                    }{" "}
+                    of {lociWithMaskedSamples.length} masked loci
                   </span>
                 </div>
                 <p className="sample-size-flag" role="note">
@@ -767,8 +773,9 @@ function App() {
                   onSelectSite={setSelectedSite}
                 />
                 <section className="locus-quality-panel">
-                  <h3>Dosage r² at each SNP</h3>
+                  <h3>Dosage r² at imputed SNPs</h3>
                   <p className="helper-text">
+                    Only SNPs masked in at least one target sample are listed.
                     Empirical r² uses truth and dosage across masked samples
                     at that SNP. Estimated quality r² uses predicted dosages
                     only. Select a row to inspect that SNP; N/A includes the
@@ -785,52 +792,58 @@ function App() {
                         </tr>
                       </thead>
                       <tbody>
-                        {imputation.metrics.locus_metrics.map((metric, site) => (
-                          <tr
-                            key={site}
-                            className={
-                              site === selectedSite ? "selected-locus-row" : ""
-                            }
-                          >
-                            <th scope="row">
-                              <button
-                                type="button"
-                                onClick={() => setSelectedSite(site)}
-                              >
-                                SNP {site + 1}
-                              </button>
-                            </th>
-                            <td>{metric.n_evaluable_samples}</td>
-                            <td>
-                              {metric.empirical_dosage_r2?.toFixed(3) ??
-                                `N/A · ${metric.empirical_dosage_r2_status}`}
-                              {metric.empirical_dosage_r2 === null && (
-                                <small>
-                                  {" "}
-                                  (needs ≥
-                                  {
-                                    metric.minimum_evaluable_samples_for_empirical_r2
-                                  }
-                                  )
-                                </small>
-                              )}
-                            </td>
-                            <td>
-                              {metric.estimated_quality_r2?.toFixed(3) ??
-                                `N/A · ${metric.estimated_quality_r2_status}`}
-                              {metric.estimated_quality_r2 === null && (
-                                <small>
-                                  {" "}
-                                  (needs ≥
-                                  {
-                                    metric.minimum_evaluable_samples_for_estimated_quality
-                                  }
-                                  )
-                                </small>
-                              )}
-                            </td>
+                        {lociWithMaskedSamples.length === 0 ? (
+                          <tr>
+                            <td colSpan={4}>No SNPs were masked.</td>
                           </tr>
-                        ))}
+                        ) : (
+                          lociWithMaskedSamples.map(({ metric, site }) => (
+                            <tr
+                              key={site}
+                              className={
+                                site === selectedSite ? "selected-locus-row" : ""
+                              }
+                            >
+                              <th scope="row">
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedSite(site)}
+                                >
+                                  SNP {site + 1}
+                                </button>
+                              </th>
+                              <td>{metric.n_evaluable_samples}</td>
+                              <td>
+                                {metric.empirical_dosage_r2?.toFixed(3) ??
+                                  `N/A · ${metric.empirical_dosage_r2_status}`}
+                                {metric.empirical_dosage_r2 === null && (
+                                  <small>
+                                    {" "}
+                                    (needs ≥
+                                    {
+                                      metric.minimum_evaluable_samples_for_empirical_r2
+                                    }
+                                    )
+                                  </small>
+                                )}
+                              </td>
+                              <td>
+                                {metric.estimated_quality_r2?.toFixed(3) ??
+                                  `N/A · ${metric.estimated_quality_r2_status}`}
+                                {metric.estimated_quality_r2 === null && (
+                                  <small>
+                                    {" "}
+                                    (needs ≥
+                                    {
+                                      metric.minimum_evaluable_samples_for_estimated_quality
+                                    }
+                                    )
+                                  </small>
+                                )}
+                              </td>
+                            </tr>
+                          ))
+                        )}
                       </tbody>
                     </table>
                   </div>
