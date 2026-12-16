@@ -191,14 +191,13 @@ For the masked-site set M, report:
 - Accuracy = correct calls / |M|.
 - Per-site predicted allele probability and confidence = max(P(0), P(1)).
 - Mean confidence, explicitly distinguished from empirical accuracy.
-- Mean binary Brier score = mean over M of (P_t(1) - truth_t)^2; lower is better.
 - Side-by-side HMM and baseline results, with accuracy differences in percentage points.
 
 Keep advanced metrics collapsed by default. Do not call haploid accuracy genotype concordance without a qualification. Do not present correlation across a short target region as standard per-variant dosage r² across individuals. Per-call posterior probability, empirical accuracy, and server-reported variant quality are distinct concepts. Discuss the distinction in help text, not as a claim that a toy threshold reproduces an industry standard.
 
 If confidence filtering is implemented, show unresolved sites using an explicit threshold. Retain original calls/probabilities. Report coverage = resolved masked sites / all masked sites and accuracy among resolved sites alongside unfiltered accuracy; zero resolved sites produces N/A, not perfect accuracy. Filtering is a display/decision policy and need not rerun the HMM.
 
-Edge cases: zero masked sites gives N/A accuracy/Brier and a clear no-sites-to-impute message; no observations gives valid prior/panel-informed predictions with an explanation; monomorphic panel columns and exact ties must not fail; all probabilities must remain finite.
+Edge cases: zero masked sites gives N/A accuracy and a clear no-sites-to-impute message; no observations gives valid prior/panel-informed predictions with an explanation; monomorphic panel columns and exact ties must not fail; all probabilities must remain finite.
 
 All takeaway text is deterministic and rule-based. No LLM calls, paid APIs, or external interpretation service. Summaries name what changed, state actual outcomes, note input differences and small sample counts, and avoid causal/general claims from a single example. If confidence rises while accuracy falls, say so. A panel with better target representation is not guaranteed to win. Population labels are not algorithmic bonuses; they determine sampled panel membership only.
 
@@ -274,7 +273,7 @@ Numerical correctness is essential because the app teaches the arithmetic. Imple
 4. Test K=1, all-observed, all-missing, ties, monomorphic columns, and a true allele absent from the panel.
 5. Verify changing hidden truth while keeping inference inputs identical cannot change inference results. Changing representation cannot regenerate target or mask.
 6. Check deterministic seeds, nested reference selection where possible, automatic mask nesting, region-prefix preservation, and versioned JSON round trips.
-7. Independently calculate metric counts, Brier score, baseline frequencies, and threshold coverage on small fixtures, including empty denominators.
+7. Independently calculate metric counts, baseline frequencies, per-locus empirical and estimated dosage r², and threshold coverage on small fixtures, including empty denominators.
 8. Assert displayed cell contributions and normalization reproduce the backend cell from unrounded values. Test forward, backward, and posterior boundary cases.
 9. End-to-end: intro skip/replay, controls/run, changed-settings indicator, site inspection, keyboard navigation, stale-response handling, and correct grouping after mask/panel changes.
 10. For final expansions: history survives reload, exports retain exact settings, imported records restore correctly, manual drag masks the intended range, and cross-input comparisons show differences.

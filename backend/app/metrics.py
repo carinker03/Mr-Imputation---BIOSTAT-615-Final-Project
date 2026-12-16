@@ -22,7 +22,6 @@ def _classification_metrics(
             "precision": None,
             "specificity": None,
             "balanced_accuracy": None,
-            "brier_score": None,
             "mean_confidence": None,
             "mean_confidence_correct": None,
             "mean_confidence_incorrect": None,
@@ -74,7 +73,6 @@ def _classification_metrics(
         "precision": precision,
         "specificity": specificity,
         "balanced_accuracy": balanced_accuracy,
-        "brier_score": float(np.mean((dosages - truth) ** 2)),
         "mean_confidence": float(np.mean(confidence)),
         "mean_confidence_correct": (
             float(np.mean(confidence[correct])) if np.any(correct) else None
@@ -252,8 +250,10 @@ def evaluate_predictions(
                 "maf_bin": maf_bin,
                 "empirical_dosage_r2": empirical_r2,
                 "empirical_dosage_r2_status": empirical_r2_status,
+                "minimum_evaluable_samples_for_empirical_r2": min_r2_samples,
                 "estimated_quality_r2": estimated_r2,
                 "estimated_quality_r2_status": estimated_r2_status,
+                "minimum_evaluable_samples_for_estimated_quality": 2,
                 "quality_estimation_error": (
                     estimated_r2 - empirical_r2
                     if estimated_r2 is not None and empirical_r2 is not None

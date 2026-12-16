@@ -185,10 +185,14 @@ class StatisticalPipelineIntegrationTests(unittest.TestCase):
                 candidates_per_population=20,
                 observed_fraction=0.5,
                 masking_mode="shared",
+                block_recombination_probability=0.25,
             )
         )
         self.assertEqual(len(experiment.target_truths), 3)
         self.assertEqual(len(experiment.observed_targets), 3)
+        self.assertEqual(
+            experiment.block_recombination_probability, 0.25
+        )
         self.assertEqual(
             experiment.observed_masks[0], experiment.observed_masks[2]
         )

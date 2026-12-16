@@ -82,12 +82,22 @@ reference panel. The historical `target_haplotype` simulation field continues
 to hold the first generated target for compatibility.
 
 `POST /experiments` accepts `target_count`, optional per-target
-`target_populations`, and `masking_mode` (`shared` or `independent`).
+`target_populations`, `masking_mode` (`shared` or `independent`), and a
+`block_recombination_probability` between 0 and 1. This last control is the
+chance of drawing a new founder at each simulated founder-block boundary:
+lower settings retain founder patterns across more blocks, while higher
+settings tend to break up long shared patterns. It is an educational
+simulation probability, not an empirically measured crossover rate or
+genetic map.
 `POST /impute` accepts a batch of observed targets and one reference panel,
 then returns per-sample allele probabilities and hard calls, masked-only
 evaluation metrics, and detailed forward/backward/posterior arrays for one
 selected sample. The HMM recurrence remains O(LK). A Viterbi path is returned
 separately from marginal posterior modes and posterior allele predictions.
+The frontend presents the target as simulated DNA bases, binary haploid
+genotypes, observed alleles, and imputed calls/dosages. Its HMM path explorer
+steps through loci and switches between the Viterbi path and forward,
+backward, or smoothed posterior state views.
 
 The HMM's existing `redraw_probability` is a copying-state reset probability:
 a reset may select the same reference row, so it is not the probability of
@@ -98,12 +108,15 @@ coordinates and rates must be supplied by the caller; the simulator does not
 yet generate genomic or genetic positions.
 
 Evaluation excludes observed alleles. It includes hard-call and
-alternative-allele metrics, Brier score, posterior confidence, a
-major-allele baseline, calibration bins, per-sample and per-locus results,
-per-locus empirical dosage r² across masked target samples, and a documented
-haploid variance-ratio quality analogue. Undefined statistics are returned
-as `null`, not coerced to zero. The variance-ratio estimate is not asserted
-to match Minimac Rsq, IMPUTE INFO, or another production metric.
+alternative-allele metrics, posterior confidence, a major-allele baseline,
+calibration bins, per-sample and per-locus results, empirical dosage r² across
+masked target samples at each locus, and a documented estimated quality r²
+haploid variance-ratio analogue at each locus. Empirical r² is undefined
+unless at least three masked samples and nonzero truth and dosage variation
+are available. Estimated quality r² requires at least two predictions and a
+non-monomorphic mean dosage. Undefined statistics are returned as `null` with
+a reason, not coerced to zero. The variance-ratio estimate is not asserted to
+match Minimac Rsq, IMPUTE INFO, or another production metric.
 
 ## Reproducible pilot sweeps
 

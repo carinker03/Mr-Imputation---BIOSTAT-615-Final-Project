@@ -14,6 +14,9 @@ class ExperimentRequest(BaseModel):
     target_population: Literal["A", "B", "C"] = "A"
     target_representation: float = Field(default=0.5, ge=0.0, le=1.0)
     observed_fraction: float = Field(default=0.4, ge=0.0, le=1.0)
+    block_recombination_probability: float = Field(
+        default=1.0, ge=0.0, le=1.0
+    )
     target_count: int = Field(default=1, ge=1, le=100)
     target_populations: Optional[List[Literal["A", "B", "C"]]] = None
     masking_mode: Literal["shared", "independent"] = "shared"
@@ -53,6 +56,7 @@ class ExperimentResponse(BaseModel):
     observed_mask: List[bool]
     observed_masks: List[List[bool]]
     masking_mode: str
+    block_recombination_probability: float
     reference_haplotypes: List[List[int]]
     reference_population_labels: List[str]
     reference_ids: List[str]

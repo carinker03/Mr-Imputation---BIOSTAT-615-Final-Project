@@ -206,11 +206,6 @@ def _replicate_summaries(runs: Sequence[Mapping[str, object]]) -> List[dict]:
             for item in metrics
             if item["accuracy"] is not None
         ]
-        brier_scores = [
-            float(item["brier_score"])
-            for item in metrics
-            if item["brier_score"] is not None
-        ]
         confidences = [
             float(item["mean_confidence"])
             for item in metrics
@@ -220,11 +215,6 @@ def _replicate_summaries(runs: Sequence[Mapping[str, object]]) -> List[dict]:
             float(item["accuracy"])
             for item in major_baselines
             if item["accuracy"] is not None
-        ]
-        baseline_brier_scores = [
-            float(item["brier_score"])
-            for item in major_baselines
-            if item["brier_score"] is not None
         ]
         baseline_accuracy_differences = [
             float(metric["accuracy"]) - float(baseline["accuracy"])
@@ -283,7 +273,6 @@ def _replicate_summaries(runs: Sequence[Mapping[str, object]]) -> List[dict]:
             if values
         ]
         paired_accuracy = []
-        paired_brier = []
         for run in condition_runs:
             baseline = baseline_by_replicate[int(run["replicate_id"])]
             current_metrics = run["metrics"]["aggregate"]
@@ -296,21 +285,11 @@ def _replicate_summaries(runs: Sequence[Mapping[str, object]]) -> List[dict]:
                     float(current_metrics["accuracy"])
                     - float(baseline_metrics["accuracy"])
                 )
-            if (
-                current_metrics["brier_score"] is not None
-                and baseline_metrics["brier_score"] is not None
-            ):
-                paired_brier.append(
-                    float(current_metrics["brier_score"])
-                    - float(baseline_metrics["brier_score"])
-                )
         accuracy_mean, accuracy_sd = summary(accuracies)
-        brier_mean, brier_sd = summary(brier_scores)
         confidence_mean, confidence_sd = summary(confidences)
         baseline_accuracy_mean, baseline_accuracy_sd = summary(
             baseline_accuracies
         )
-        baseline_brier_mean, baseline_brier_sd = summary(baseline_brier_scores)
         baseline_accuracy_difference_mean, baseline_accuracy_difference_sd = (
             summary(baseline_accuracy_differences)
         )
@@ -325,7 +304,6 @@ def _replicate_summaries(runs: Sequence[Mapping[str, object]]) -> List[dict]:
             absolute_error_by_replicate
         )
         paired_accuracy_mean, paired_accuracy_sd = summary(paired_accuracy)
-        paired_brier_mean, paired_brier_sd = summary(paired_brier)
         summaries.append(
             {
                 "condition_id": condition_id,
@@ -341,10 +319,6 @@ def _replicate_summaries(runs: Sequence[Mapping[str, object]]) -> List[dict]:
                 "sd_hmm_minus_baseline_accuracy": (
                     baseline_accuracy_difference_sd
                 ),
-                "mean_brier_score": brier_mean,
-                "sd_brier_score": brier_sd,
-                "mean_major_allele_baseline_brier_score": baseline_brier_mean,
-                "sd_major_allele_baseline_brier_score": baseline_brier_sd,
                 "mean_posterior_confidence": confidence_mean,
                 "sd_posterior_confidence": confidence_sd,
                 "mean_empirical_dosage_r2": empirical_r2_mean,
@@ -359,10 +333,6 @@ def _replicate_summaries(runs: Sequence[Mapping[str, object]]) -> List[dict]:
                     paired_accuracy_mean
                 ),
                 "sd_paired_accuracy_difference": paired_accuracy_sd,
-                "mean_paired_brier_difference_vs_first_condition": (
-                    paired_brier_mean
-                ),
-                "sd_paired_brier_difference": paired_brier_sd,
             }
         )
     return summaries
@@ -385,6 +355,7 @@ def run_controlled_experiment(
     ),
     epsilon: float = 0.01,
     redraw_probability: float = 0.03,
+    block_recombination_probability: float = 1.0,
 ) -> Dict[str, object]:
     """Run paired conditions on shared truth, evaluation loci, and candidate pools."""
     _validate_sweep(
@@ -403,6 +374,10 @@ def run_controlled_experiment(
         raise ValueError("target_population must be A, B, or C")
     if not 0 <= epsilon <= 1 or not 0 <= redraw_probability <= 1:
         raise ValueError("HMM parameters must be between 0 and 1")
+    if not 0 <= block_recombination_probability <= 1:
+        raise ValueError(
+            "block_recombination_probability must be between 0 and 1"
+        )
     if not marker_strategies:
         raise ValueError("marker_strategies must not be empty")
     if any(
@@ -440,6 +415,7 @@ def run_controlled_experiment(
             target_representation=0.5,
             candidates_per_population=panel_size,
             target_count=target_count,
+            block_recombination_probability=block_recombination_probability,
         )
         evaluation_seed = int(
             evaluation_sequence.generate_state(1, dtype=np.uint32)[0]
@@ -563,6 +539,9 @@ def run_controlled_experiment(
                     "eligible_observation_loci": list(eligible_sites),
                     "epsilon": epsilon,
                     "redraw_probability": redraw_probability,
+                    "block_recombination_probability": (
+                        block_recombination_probability
+                    ),
                 },
                 "metrics": metrics,
                 "runtime_seconds": runtime_seconds,
@@ -644,6 +623,9 @@ def run_controlled_experiment(
             "conditions": condition_specs,
             "epsilon": epsilon,
             "redraw_probability": redraw_probability,
+            "block_recombination_probability": (
+                block_recombination_probability
+            ),
         },
         "replicates": replicate_metadata,
         "runs": output_runs,
@@ -680,7 +662,6 @@ def _write_exports(result: Mapping[str, object], output_prefix: Path) -> None:
             "experiment_type",
             "settings",
             "accuracy",
-            "brier_score",
             "mean_confidence",
             "evaluated_count",
             "runtime_seconds",
@@ -697,7 +678,6 @@ def _write_exports(result: Mapping[str, object], output_prefix: Path) -> None:
                     "experiment_type": run["experiment_type"],
                     "settings": json.dumps(run["settings"], sort_keys=True),
                     "accuracy": aggregate["accuracy"],
-                    "brier_score": aggregate["brier_score"],
                     "mean_confidence": aggregate["mean_confidence"],
                     "evaluated_count": aggregate["evaluated_count"],
                     "runtime_seconds": run["runtime_seconds"],
@@ -719,10 +699,6 @@ def _write_exports(result: Mapping[str, object], output_prefix: Path) -> None:
             "sd_major_allele_baseline_accuracy",
             "mean_hmm_minus_baseline_accuracy",
             "sd_hmm_minus_baseline_accuracy",
-            "mean_brier_score",
-            "sd_brier_score",
-            "mean_major_allele_baseline_brier_score",
-            "sd_major_allele_baseline_brier_score",
             "mean_posterior_confidence",
             "sd_posterior_confidence",
             "mean_empirical_dosage_r2",
@@ -735,8 +711,6 @@ def _write_exports(result: Mapping[str, object], output_prefix: Path) -> None:
             "sd_absolute_quality_estimation_error",
             "mean_paired_accuracy_difference_vs_first_condition",
             "sd_paired_accuracy_difference",
-            "mean_paired_brier_difference_vs_first_condition",
-            "sd_paired_brier_difference",
         )
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
@@ -762,6 +736,11 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     parser.add_argument("--sites", type=int, default=80)
     parser.add_argument("--panel-size", type=int, default=40)
     parser.add_argument(
+        "--block-recombination-probability",
+        type=float,
+        default=1.0,
+    )
+    parser.add_argument(
         "--output-prefix", type=Path, default=Path("mr-imputation-pilot")
     )
     args = parser.parse_args(argv)
@@ -772,6 +751,9 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         target_count=args.targets,
         site_count=args.sites,
         panel_size=args.panel_size,
+        block_recombination_probability=(
+            args.block_recombination_probability
+        ),
     )
     _write_exports(result, args.output_prefix)
     print(

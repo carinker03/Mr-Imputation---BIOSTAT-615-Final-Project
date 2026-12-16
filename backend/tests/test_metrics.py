@@ -23,9 +23,16 @@ class PredictionMetricTests(unittest.TestCase):
         self.assertEqual(result["aggregate"]["evaluated_count"], 6)
         self.assertEqual(result["aggregate"]["correct_count"], 6)
         self.assertAlmostEqual(result["aggregate"]["accuracy"], 1.0)
-        self.assertAlmostEqual(result["aggregate"]["brier_score"], 0.2 / 6)
+        self.assertNotIn("brier_score", result["aggregate"])
         self.assertEqual(result["locus_metrics"][0]["n_evaluable_samples"], 4)
-        self.assertIsNotNone(result["locus_metrics"][0]["empirical_dosage_r2"])
+        self.assertAlmostEqual(
+            result["locus_metrics"][0]["empirical_dosage_r2"],
+            (0.1625**2) / (0.25 * 0.111875),
+        )
+        self.assertAlmostEqual(
+            result["locus_metrics"][0]["estimated_quality_r2"],
+            0.111875 / (0.475 * 0.525),
+        )
         self.assertEqual(result["locus_metrics"][1]["n_evaluable_samples"], 2)
         self.assertIsNone(result["locus_metrics"][1]["empirical_dosage_r2"])
         self.assertEqual(result["sample_metrics"][0]["accuracy"], 1.0)
@@ -39,7 +46,7 @@ class PredictionMetricTests(unittest.TestCase):
             reference_haplotypes=[[0, 0], [1, 1]],
         )
         self.assertIsNone(result["aggregate"]["accuracy"])
-        self.assertIsNone(result["aggregate"]["brier_score"])
+        self.assertNotIn("brier_score", result["aggregate"])
         self.assertIsNone(result["locus_metrics"][0]["estimated_quality_r2"])
         self.assertEqual(result["quality_estimation_error_summary"]["defined_locus_count"], 0)
 

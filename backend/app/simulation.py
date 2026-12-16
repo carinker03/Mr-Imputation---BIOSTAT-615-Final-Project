@@ -20,6 +20,7 @@ DEFAULT_CANDIDATES_PER_POPULATION = 100
 FOUNDER_COUNT = 6
 DEFAULT_BLOCK_SIZE = 20
 DEFAULT_MUTATION_RATE = 0.02
+DEFAULT_BLOCK_RECOMBINATION_PROBABILITY = 1.0
 
 # These weights deliberately overlap: population labels influence sampling,
 # but no population receives a unique algorithmic advantage.
@@ -66,6 +67,7 @@ def _validate_configuration(
     candidates_per_population: int,
     block_size: int,
     mutation_rate: float,
+    block_recombination_probability: float,
     target_count: int,
     target_populations: Optional[Sequence[str]],
 ) -> None:
@@ -107,6 +109,10 @@ def _validate_configuration(
         raise ValueError("block_size must be positive")
     if not 0.0 <= mutation_rate <= 1.0:
         raise ValueError("mutation_rate must be between 0 and 1")
+    if not 0.0 <= block_recombination_probability <= 1.0:
+        raise ValueError(
+            "block_recombination_probability must be between 0 and 1"
+        )
 
 
 def _panel_counts(
@@ -158,14 +164,21 @@ def _sample_haplotype(
     founders: np.ndarray,
     population: str,
     block_size: int,
+    block_recombination_probability: float = DEFAULT_BLOCK_RECOMBINATION_PROBABILITY,
 ) -> np.ndarray:
-    """Sample one chromosome by choosing a founder independently per block."""
+    """Sample a chromosome, redrawing its founder at block boundaries."""
     site_count = founders.shape[1]
     haplotype = np.empty(site_count, dtype=np.int8)
     weights = POPULATION_FOUNDER_WEIGHTS[population]
+    founder = -1
     for start in range(0, site_count, block_size):
         stop = min(start + block_size, site_count)
-        founder = rng.choice(FOUNDER_COUNT, p=weights)
+        if (
+            start == 0
+            or block_recombination_probability == 1.0
+            or rng.random() < block_recombination_probability
+        ):
+            founder = int(rng.choice(FOUNDER_COUNT, p=weights))
         haplotype[start:stop] = founders[founder, start:stop]
     return haplotype
 
@@ -185,6 +198,7 @@ def simulate_experiment(
     candidates_per_population: int = DEFAULT_CANDIDATES_PER_POPULATION,
     block_size: int = DEFAULT_BLOCK_SIZE,
     mutation_rate: float = DEFAULT_MUTATION_RATE,
+    block_recombination_probability: float = DEFAULT_BLOCK_RECOMBINATION_PROBABILITY,
     target_count: int = 1,
     target_populations: Optional[Sequence[str]] = None,
 ) -> SyntheticExperiment:
@@ -203,6 +217,7 @@ def simulate_experiment(
         candidates_per_population,
         block_size,
         mutation_rate,
+        block_recombination_probability,
         target_count,
         target_populations,
     )
@@ -225,7 +240,13 @@ def simulate_experiment(
     )
     target_haplotypes = np.asarray(
         [
-            _sample_haplotype(target_rng, founders, population, block_size)
+            _sample_haplotype(
+                target_rng,
+                founders,
+                population,
+                block_size,
+                block_recombination_probability,
+            )
             for population in target_labels
         ],
         dtype=np.int8,
@@ -240,7 +261,11 @@ def simulate_experiment(
         for candidate_number in range(candidates_per_population):
             candidate_haplotypes.append(
                 _sample_haplotype(
-                    reference_rng, founders, population, block_size
+                    reference_rng,
+                    founders,
+                    population,
+                    block_size,
+                    block_recombination_probability,
                 )
             )
             candidate_labels.append(population)
