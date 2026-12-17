@@ -223,6 +223,10 @@ The project includes backend API integration tests, but no automated browser tes
 
 Use the simulator to explore model behavior and formulate questions—not to make clinical, ancestry, or population-genetic claims. Real-data validation and appropriate scientific review are required before drawing biological conclusions.
 
+## License
+
+The project's original code and documentation are licensed under the [MIT License](./LICENSE). Third-party dependencies and their data remain under their respective licenses; retain their copyright and license notices when redistributing them. The project license does not relicense those components.
+
 ## References and acknowledgments
 
 - Carlson, J. C., Krishnan, M., Liu, S., et al. (2026). “The Soifua Manuia reference panel with 2,570 Samoan haplotypes improves genotype imputation quality among Samoans.” *Communications Biology*, 9, 1191. [https://doi.org/10.1038/s42003-026-10788-7](https://doi.org/10.1038/s42003-026-10788-7). This reference is already listed in the project specification as background on reference-panel representation; it is not the source of the simulator's fictional data or model assumptions.
