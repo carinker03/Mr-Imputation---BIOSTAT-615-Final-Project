@@ -5,6 +5,7 @@ import numpy as np
 from backend.app.hmm import run_forward_backward
 from backend.app.masking import (
     create_automatic_mask,
+    create_batch_automatic_masks,
     create_manual_mask,
     update_manual_mask,
 )
@@ -18,6 +19,34 @@ class MaskingTests(unittest.TestCase):
         first = create_automatic_mask(self.target, 0.4, seed=21)
         second = create_automatic_mask(self.target, 0.4, seed=21)
         self.assertEqual(first, second)
+
+    def test_batch_masks_support_shared_and_independent_modes(self):
+        targets = [self.target, list(reversed(self.target)), self.target]
+        shared = create_batch_automatic_masks(
+            targets, observed_fraction=0.4, seed=201, mode="shared"
+        )
+        self.assertEqual(
+            shared[0].observed_mask,
+            shared[1].observed_mask,
+        )
+        self.assertTrue(all(item.mode == "automatic-shared" for item in shared))
+        independent = create_batch_automatic_masks(
+            targets, observed_fraction=0.4, seed=201, mode="independent"
+        )
+        self.assertTrue(
+            all(item.mode == "automatic-independent" for item in independent)
+        )
+        self.assertEqual(
+            [item.observed_count for item in independent],
+            [4, 4, 4],
+        )
+        self.assertEqual(independent[0], create_batch_automatic_masks(
+            targets, observed_fraction=0.4, seed=201, mode="independent"
+        )[0])
+        self.assertNotEqual(
+            independent[0].observed_mask,
+            independent[1].observed_mask,
+        )
 
     def test_automatic_mask_count_uses_requested_density(self):
         result = create_automatic_mask(self.target, observed_fraction=0.4, seed=22)
